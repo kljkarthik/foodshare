@@ -7,8 +7,8 @@ const { User, Listing, Reservation, Message } = require('./database');
 
 function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error('JWT_SECRET environment variable is missing. Please set JWT_SECRET.');
+  if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new Error('JWT_SECRET must contain at least 32 bytes.');
   }
   return secret;
 }
@@ -24,26 +24,59 @@ function escapeHTML(str) {
     .replace(/'/g, '&#x27;');
 }
 
-// Middleware: Authenticate JWT Token
-function authenticateToken(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+const PUBLIC_ROLES = new Set(['donor', 'receiver']);
+const ALL_ROLES = new Set([...PUBLIC_ROLES, 'admin']);
+const dummyHash = bcrypt.hashSync(require('node:crypto').randomBytes(32).toString('hex'), 10);
 
-  if (!token) {
+function validEmail(email) {
+  return typeof email === 'string' && email.trim().length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+function validUsername(username) {
+  return typeof username === 'string' && username.trim().length > 0 && username.trim().length <= 100;
+}
+function validPassword(password) {
+  return typeof password === 'string' && password.length >= 12 && Buffer.byteLength(password, 'utf8') <= 72 &&
+    !isLegacyDemoPassword(password);
+}
+// The old public demo password must never authenticate or be reused.
+function isLegacyDemoPassword(password) {
+  return typeof password === 'string' &&
+    require('node:crypto').createHash('sha256').update(password).digest('hex') ===
+    'ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f';
+}
+
+// Always use the current database account and role, not privilege claims in old tokens.
+async function authenticateToken(req, res, next) {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string' || !header) {
     return res.status(401).json({ error: 'Access denied. Token missing.' });
+  }
+  const match = /^Bearer ([^\s]+)$/i.exec(header);
+  if (!match) return res.status(403).json({ error: 'Invalid or expired token.' });
+
+  let secret;
+  try { secret = getJwtSecret(); } catch {
+    return res.status(500).json({ error: 'Authentication configuration error.' });
+  }
+  let verified;
+  try {
+    verified = jwt.verify(match[1], secret, { algorithms: ['HS256'] });
+    if (!verified || typeof verified.id !== 'string' || !mongoose.isValidObjectId(verified.id) ||
+        typeof verified.exp !== 'number' || verified.authVersion !== 2) throw new Error('Invalid token claims');
+  } catch {
+    return res.status(403).json({ error: 'Invalid or expired token.' });
   }
 
   try {
-    const secret = getJwtSecret();
-    const verified = jwt.verify(token, secret);
-    req.user = verified; // { id, role, username }
-    next();
-  } catch (err) {
-    if (!process.env.JWT_SECRET) {
-      console.error('JWT authentication error:', err.message);
-      return res.status(500).json({ error: 'Authentication configuration error.' });
+    const user = await User.findById(verified.id).select('username role');
+    if (!user || !ALL_ROLES.has(user.role) || verified.role !== user.role) {
+      return res.status(403).json({ error: 'Invalid or expired token.' });
     }
-    res.status(403).json({ error: 'Invalid or expired token.' });
+    req.user = { id: user._id.toString(), username: user.username, role: user.role };
+    next();
+  } catch {
+    return res.status(500).json({ error: 'Authentication unavailable.' });
   }
 }
 
@@ -55,23 +88,22 @@ function authenticateToken(req, res, next) {
 router.post('/auth/register', async (req, res) => {
   const { username, email, password, role, phone } = req.body;
 
-  if (!username || !email || !password || !role) {
-    return res.status(400).json({ error: 'Please enter all required fields.' });
+  if (!validUsername(username) || !validEmail(email) || !validPassword(password) ||
+      !PUBLIC_ROLES.has(role) || (phone !== undefined && typeof phone !== 'string')) {
+    return res.status(400).json({ error: 'Enter valid account details, a permitted role and a password of at least 12 characters and at most 72 bytes.' });
   }
-
-  if (password.length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
-  }
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedUsername = username.trim();
 
   try {
     // Check if email already registered
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(400).json({ error: 'An account with this email already exists.' });
     }
 
     // Check if username already taken
-    const existingUsername = await User.findOne({ username });
+    const existingUsername = await User.findOne({ username: normalizedUsername });
     if (existingUsername) {
       return res.status(400).json({ error: 'Username already taken.' });
     }
@@ -82,8 +114,8 @@ router.post('/auth/register', async (req, res) => {
 
     // Save User
     const newUser = await User.create({
-      username: username.trim(),
-      email: email.trim().toLowerCase(),
+      username: normalizedUsername,
+      email: normalizedEmail,
       password_hash: hashedPassword,
       role,
       phone: phone || ''
@@ -94,6 +126,7 @@ router.post('/auth/register', async (req, res) => {
       userId: newUser._id.toString()
     });
   } catch (err) {
+    if (err.code === 11000) return res.status(400).json({ error: 'Account details already in use.' });
     console.error('Registration error:', err);
     res.status(500).json({ error: 'Internal server error.' });
   }
@@ -103,29 +136,26 @@ router.post('/auth/register', async (req, res) => {
 router.post('/auth/login', async (req, res) => {
   const { email, password } = req.body;
 
-  if (!email || !password) {
-    return res.status(400).json({ error: 'Please enter email and password.' });
+  if (!validEmail(email) || typeof password !== 'string' || !password ||
+      Buffer.byteLength(password, 'utf8') > 72 || isLegacyDemoPassword(password)) {
+    return res.status(400).json({ error: 'Invalid credentials.' });
   }
 
   try {
     // Find User
     const user = await User.findOne({ email: email.trim().toLowerCase() });
-    if (!user) {
-      return res.status(400).json({ error: 'Invalid credentials. User not found.' });
-    }
-
-    // Check password
-    const validPassword = await bcrypt.compare(password, user.password_hash);
-    if (!validPassword) {
-      return res.status(400).json({ error: 'Invalid credentials. Password mismatch.' });
+    // Compare against a dummy hash for missing users, avoiding a distinct fast path.
+    const validPassword = await bcrypt.compare(password, user ? user.password_hash : dummyHash);
+    if (!user || !validPassword || !ALL_ROLES.has(user.role)) {
+      return res.status(400).json({ error: 'Invalid credentials.' });
     }
 
     // Generate JWT Token
     const secret = getJwtSecret();
     const token = jwt.sign(
-      { id: user._id.toString(), username: user.username, role: user.role },
+      { id: user._id.toString(), username: user.username, role: user.role, authVersion: 2 },
       secret,
-      { expiresIn: '24h' }
+      { algorithm: 'HS256', expiresIn: '24h' }
     );
 
     res.json({
@@ -601,10 +631,7 @@ router.get('/reservations/my', authenticateToken, async (req, res) => {
 });
 
 // Admin stats endpoint (simple anti-spam dashboard view)
-router.get('/admin/stats', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin' && req.user.username !== 'admin') {
-    return res.status(403).json({ error: 'Unauthorized. Admin role required.' });
-  }
+router.get('/admin/stats', authenticateToken, requireAdmin, async (req, res) => {
 
   try {
     const userCount = await User.countDocuments();
@@ -817,12 +844,13 @@ router.get('/admin/users', authenticateToken, requireAdmin, async (req, res) => 
 // Admin-forced registration of a new user
 router.post('/admin/users', authenticateToken, requireAdmin, async (req, res) => {
   const { username, email, role, phone, password } = req.body;
-  if (!username || !email || !role || !password) {
-    return res.status(400).json({ error: 'Username, email, role, and password are required.' });
+  if (!validUsername(username) || !validEmail(email) || !ALL_ROLES.has(role) ||
+      !validPassword(password) || (phone !== undefined && typeof phone !== 'string')) {
+    return res.status(400).json({ error: 'Invalid account details.' });
   }
 
   try {
-    const existing = await User.findOne({ $or: [{ email: email.toLowerCase() }, { username }] });
+    const existing = await User.findOne({ $or: [{ email: email.trim().toLowerCase() }, { username: username.trim() }] });
     if (existing) {
       return res.status(400).json({ error: 'User with this email or username already exists.' });
     }
@@ -831,8 +859,8 @@ router.post('/admin/users', authenticateToken, requireAdmin, async (req, res) =>
     const hashedPassword = await bcrypt.hash(password, salt);
 
     const user = await User.create({
-      username,
-      email: email.toLowerCase(),
+      username: username.trim(),
+      email: email.trim().toLowerCase(),
       role,
       phone: phone || '',
       password_hash: hashedPassword
@@ -854,6 +882,12 @@ router.post('/admin/users', authenticateToken, requireAdmin, async (req, res) =>
 // Admin-forced updating of any user details
 router.put('/admin/users/:id', authenticateToken, requireAdmin, async (req, res) => {
   const { username, email, role, phone } = req.body;
+  if ((username !== undefined && !validUsername(username)) ||
+      (email !== undefined && !validEmail(email)) ||
+      (role !== undefined && !ALL_ROLES.has(role)) ||
+      (phone !== undefined && typeof phone !== 'string')) {
+    return res.status(400).json({ error: 'Invalid account details.' });
+  }
 
   try {
     const user = await User.findById(req.params.id);
@@ -861,8 +895,8 @@ router.put('/admin/users/:id', authenticateToken, requireAdmin, async (req, res)
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    if (username) user.username = username;
-    if (email) user.email = email.toLowerCase();
+    if (username) user.username = username.trim();
+    if (email) user.email = email.trim().toLowerCase();
     if (role) user.role = role;
     if (phone !== undefined) user.phone = phone;
 
