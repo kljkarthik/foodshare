@@ -1,149 +1,101 @@
-# Food Share - Monorepo Structure
+# FoodShare
 
-A web application that connects food donors with food receivers to reduce food waste.
+FoodShare is a web application for connecting surplus-food donors with receivers and coordinating food redistribution.
 
-## Project Structure
+[View deployed demo](https://foodsharee.vercel.app/) · [Report a non-security bug](https://github.com/kljkarthik/foodshare/issues)
 
-```
-food-share/
-├── backend/                    # Node.js/Express API Server
-│   ├── server.js              # Main server file
-│   ├── database.js            # Database configuration & setup
-│   ├── routes.js              # API routes
-│   ├── verify_api.js          # API verification script
-│   ├── package.json           # Backend dependencies
-│   ├── package-lock.json
-│   ├── node_modules/          # Backend dependencies
-│   ├── foodshare.db           # SQLite database
-│   └── logs/                  # Log files
-├── frontend/                  # Frontend (HTML/CSS/JS)
-│   ├── public/                # Static assets
-│   │   ├── index.html         # Main HTML file
-│   │   ├── css/
-│   │   │   └── styles.css     # Styles
-│   │   └── js/
-│   │       └── app.js         # Frontend JavaScript
-│   └── package.json           # Frontend metadata
-├── .git/                      # Git repository
-├── .gitignore
-├── package.json               # Root package.json
-└── README.md                  # This file
-```
+## Features
 
-## Getting Started
+- Donor and receiver account registration, login and authenticated sessions.
+- Food listings with quantity, pickup details, expiry, dietary tags and category.
+- Browse/search/filter listings; reserve, release and confirm pickup using reservation codes.
+- Personal reservations, ratings, messaging, maps and administrative views.
 
-### Prerequisites
-- Node.js 14+ installed
-- npm installed
+This is a developing application. The public demo is not proof of production readiness, external adoption or verified food-safety compliance.
 
-### Installation
+## Architecture
 
-#### Install Backend Dependencies
-```bash
-cd backend
-npm install
+| Component | Location | Technology |
+| --- | --- | --- |
+| Browser SPA | `frontend/public/` | HTML, CSS, JavaScript |
+| HTTP application | `backend/createApp.js` | Express, CORS |
+| API | `backend/routes.js` | REST, JWT, bcryptjs |
+| Models and connection | `backend/database.js` | MongoDB, Mongoose |
+| Local entry point | `backend/server.js` | Node.js |
+| Vercel entry points | `index.js`, `api/index.js` | Serverless Express |
+| Static build | `public/` | Copied from frontend by root build script |
+
+## Run locally
+
+Use Node.js 24 LTS, npm and a **disposable development MongoDB database**. Never point a development copy at production data. Demo seeding is disabled by default. Never expose a development server publicly.
+
+```sh
+git clone https://github.com/kljkarthik/foodshare.git
+cd foodshare
+npm install --prefix backend --workspaces=false
 ```
 
-#### Or use the root-level command
-```bash
-npm run backend:install
+Copy `backend/.env.example` to `backend/.env` and edit the MongoDB URI and JWT secret. The application loads this file itself. For example, with a local MongoDB server:
+
+```dotenv
+NODE_ENV=development
+PORT=3000
+MONGODB_URI=mongodb://127.0.0.1:27017/foodshare_dev
+JWT_SECRET=replace_with_a_random_secret
 ```
 
-### Running the Project
+Generate a signing secret of at least 32 bytes with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Never commit it.
 
-#### Start the Backend Server
-```bash
-cd backend
-npm start
+```sh
+npm start --prefix backend --workspaces=false
 ```
 
-Or from the root:
-```bash
-npm run backend:start
+Open http://localhost:3000. For hot reload, use `npm run dev --prefix backend --workspaces=false`. For Vercel's static build, use `npm run build` from the root; configure environment variables separately on the hosting platform. Review [security guidance](SECURITY.md) before publishing any deployment.
+
+## Administrator provisioning and upgrading
+
+Public registration supports only donor and receiver roles. Create the first administrator with the explicit maintainer-only CLI documented in [SETUP.md](SETUP.md). The app no longer creates automatic administrator accounts.
+
+**Before deploying this authentication update:** review existing privileged accounts and demo accounts, revoke unauthorized accounts, reset compromised credentials and rotate JWT_SECRET. Existing sessions must sign in again. No production migration is performed automatically.
+
+## API overview
+
+All routes are under `/api`. Protected routes require an Authorization bearer token.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | /auth/register, /auth/login | Account setup and login |
+| GET | /auth/me | Current profile |
+| GET | /listings, /listings/:id | Browse and view |
+| POST | /listings | Create listing |
+| PUT, DELETE | /listings/:id | Edit or remove |
+| POST | /listings/:id/reserve | Reserve |
+| POST | /listings/:id/release | Release reservation |
+| POST | /listings/:id/claim | Confirm pickup |
+| GET | /reservations/my | Current user's reservations |
+
+See `backend/routes.js` for current request fields and additional routes.
+
+## Tests
+
+From the repository root:
+
+```sh
+node --test tests/static.test.cjs
 ```
 
-#### Development Mode (with auto-reload)
-```bash
-cd backend
-npm run dev
+For the API integration suite, install backend dependencies as above and start a **local** MongoDB service on 127.0.0.1:27017, then run:
+
+```sh
+node --test tests/api.integration.test.cjs
 ```
 
-Or from the root:
-```bash
-npm run backend:dev
-```
+The suite uses a randomly named test database on loopback, a temporary signing secret, synthetic records and an ephemeral HTTP port. It drops only its own test database at teardown. Never use the older `backend/verify_api.js` against real data. CI checks syntax, the static build and API behavior using an isolated MongoDB service.
 
-#### Access the Frontend
-Once the backend server is running on `http://localhost:3000`, open your browser and navigate to:
-```
-http://localhost:3000
-```
+## Contributing and security
 
-The frontend files are served from the `backend/server.js` configuration.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
-## Backend
+## Licensing
 
-**Location:** `/backend`
-
-The backend is built with:
-- **Express.js** - Web framework
-- **SQLite3** - Database
-- **JWT** - Authentication
-- **bcryptjs** - Password hashing
-- **CORS** - Cross-Origin Resource Sharing
-
-### Key Files
-- `server.js` - Express server configuration and startup
-- `database.js` - SQLite database initialization
-- `routes.js` - API endpoints
-- `package.json` - Dependencies and scripts
-
-### Running Backend Tests
-```bash
-cd backend
-node verify_api.js
-```
-
-## Frontend
-
-**Location:** `/frontend/public`
-
-The frontend is a static website with:
-- `index.html` - Main page
-- `css/styles.css` - Styling
-- `js/app.js` - Frontend logic
-
-The backend serves these static files automatically.
-
-## Development Commands
-
-| Command | Description |
-|---------|-------------|
-| `npm run backend:install` | Install backend dependencies |
-| `npm run backend:start` | Start backend server |
-| `npm run backend:dev` | Start backend with auto-reload |
-| `npm run frontend:start` | Open frontend in browser |
-
-## Database
-
-SQLite database file: `backend/foodshare.db`
-
-Tables are automatically created on first run.
-
-## API Endpoints
-
-See `backend/routes.js` for available endpoints. Key features:
-- User authentication (login/register)
-- Food listings (create, read, update, delete)
-- Food matching between donors and receivers
-
-## Notes
-
-- The backend serves both API endpoints and static frontend files
-- Frontend is served from the `public/` folder configured in `server.js`
-- All database interactions use SQLite
-- JWT tokens are used for authentication
-
-## License
-
-ISC
+FoodShare's original source code is licensed under the [ISC License](LICENSE), copyright (c) 2026 Karpuram Lakshmi Jithendra Karthik. Third-party materials remain subject to their respective terms. See [LICENSING.md](LICENSING.md) for scope and redistribution guidance.
