@@ -98,4 +98,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Licensing
 
-Existing package metadata and the previous README identify ISC. A standalone license text and copyright ownership have not yet been confirmed. See [LICENSING.md](LICENSING.md) before redistributing or reusing this code.
+FoodShare's original source code is licensed under the [ISC License](LICENSE), copyright (c) 2026 Karpuram Lakshmi Jithendra Karthik. Third-party materials remain subject to their respective terms. See [LICENSING.md](LICENSING.md) for scope and redistribution guidance.
