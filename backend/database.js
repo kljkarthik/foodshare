@@ -108,13 +108,19 @@ const Message = mongoose.model('Message', MessageSchema);
 
 // Helper function to seed mock data
 async function seedMockData() {
+  // Seed only by explicit opt-in on an isolated development database.
+  if (process.env.NODE_ENV !== 'development' || process.env.FOODSHARE_SEED_DEMO !== 'true') return;
+  const password = process.env.FOODSHARE_DEMO_PASSWORD;
+  if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password, 'utf8') > 72) {
+    throw new Error('Demo seeding requires FOODSHARE_DEMO_PASSWORD (12–72 bytes).');
+  }
   try {
     const userCount = await User.countDocuments();
     if (userCount === 0) {
       console.log('Seeding initial mock data to MongoDB...');
 
       const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash('password123', salt);
+      const hashedPassword = await bcrypt.hash(password, salt);
 
       // Seed Users
       const donor = await User.create({
@@ -139,14 +145,6 @@ async function seedMockData() {
         password_hash: hashedPassword,
         role: 'receiver',
         phone: '+91 98765 99999'
-      });
-
-      await User.create({
-        username: 'System Administrator',
-        email: 'admin@example.com',
-        password_hash: hashedPassword,
-        role: 'admin',
-        phone: '+91 98765 88888'
       });
 
       // Seed Listings
@@ -204,22 +202,8 @@ async function seedMockData() {
       console.log('Mock data seeded to MongoDB successfully.');
     }
 
-    // Ensure admin user exists
-    const adminExists = await User.findOne({ email: 'admin@example.com' });
-    if (!adminExists) {
-      const salt = await bcrypt.genSalt(10);
-      const hashedPassword = await bcrypt.hash('password123', salt);
-      await User.create({
-        username: 'System Administrator',
-        email: 'admin@example.com',
-        password_hash: hashedPassword,
-        role: 'admin',
-        phone: '+91 98765 88888'
-      });
-      console.log('Admin user seeded successfully.');
-    }
   } catch (err) {
-    console.error('Error seeding data:', err);
+    console.error('Error seeding demo data:', err.message);
   }
 }
 
