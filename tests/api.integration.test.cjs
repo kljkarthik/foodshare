@@ -9,8 +9,12 @@ const dbName = 'foodshare_test_' + randomBytes(12).toString('hex');
 process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/' + dbName;
 process.env.JWT_SECRET = randomBytes(32).toString('hex');
 process.env.NODE_ENV = 'test';
+process.env.FOODSHARE_SEED_DEMO = 'false';
 const { createApp } = require('../backend/createApp');
-const { connectDatabase } = require('../backend/database');
+const { connectDatabase, User } = require('../backend/database');
+const backendRequire = require('node:module').createRequire(require('node:path').resolve(__dirname, '../backend/package.json'));
+const jwt = backendRequire('jsonwebtoken');
+const bcrypt = backendRequire('bcryptjs');
 let connection, server, base;
 
 before(async () => {
@@ -101,4 +105,54 @@ test('donor and receiver complete donation lifecycle', { timeout: 60000 }, async
   const claimed = await api('POST', route + '/claim', { reservationCode: reserved.data.reservationCode }, donor.token);
   assert.equal(claimed.status, 200);
   assert.equal((await api('GET', route)).data.status, 'claimed');
+});
+
+test('startup does not create privileged or demo accounts', async () => {
+  // The lifecycle suite uses only synthetic donor/receiver accounts.
+  assert.equal(await User.countDocuments({ role: 'admin' }), 0);
+  assert.equal(await User.countDocuments({ email: 'admin@example.com' }), 0);
+});
+
+test('public registration rejects administrator role, malformed identity and weak new passwords', async () => {
+  const suffix = randomBytes(8).toString('hex');
+  const user = { username: 'reg_' + suffix, email: suffix + '@example.test', password: randomBytes(20).toString('hex'), role: 'donor' };
+  for (const patch of [{ role: 'admin' }, { role: 'invalid' }, { email: { $ne: null } },
+      { username: '  ' }, { password: 'short' }, { password: 'a'.repeat(73) }]) {
+    assert.equal((await api('POST', '/auth/register', { ...user, ...patch })).status, 400);
+  }
+  assert.equal(await User.countDocuments({ email: user.email }), 0);
+});
+
+test('admin access depends on current database role and session version', async () => {
+  const suffix = randomBytes(8).toString('hex');
+  const password = randomBytes(20).toString('hex');
+  const email = suffix + '@example.test';
+  assert.equal((await api('POST', '/auth/register', { username: 'admin', email, password, role: 'donor' })).status, 201);
+  const signedIn = await api('POST', '/auth/login', { email, password });
+  assert.equal(signedIn.status, 200);
+  const { token, user } = signedIn.data;
+  assert.equal((await api('GET', '/admin/stats', undefined, token)).status, 403);
+  assert.equal((await api('GET', '/admin/users', undefined, token)).status, 403);
+  const legacy = jwt.sign({ id: user.id, role: 'admin' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  assert.equal((await api('GET', '/auth/me', undefined, legacy)).status, 403);
+  const wrongAlgorithm = jwt.sign({ id: user.id, authVersion: 2 }, process.env.JWT_SECRET, { algorithm: 'HS384', expiresIn: '1h' });
+  assert.equal((await api('GET', '/auth/me', undefined, wrongAlgorithm)).status, 403);
+
+  // Create a genuine administrator through an isolated database fixture, not public signup.
+  const adminEmail = 'maintainer_' + suffix + '@example.test';
+  const admin = await User.create({ username: 'maintainer_' + suffix, email: adminEmail,
+    password_hash: await bcrypt.hash(password, 10), role: 'admin' });
+  const adminLogin = await api('POST', '/auth/login', { email: adminEmail, password });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.data.token;
+  assert.equal((await api('GET', '/admin/stats', undefined, adminToken)).status, 200);
+  assert.equal((await api('GET', '/admin/users', undefined, adminToken)).status, 200);
+  await User.findByIdAndUpdate(admin._id, { role: 'donor' });
+  assert.equal((await api('GET', '/admin/users', undefined, adminToken)).status, 403);
+  await User.findByIdAndDelete(admin._id);
+  assert.equal((await api('GET', '/auth/me', undefined, adminToken)).status, 403);
+  const bad = await api('POST', '/auth/login', { email, password: 'incorrect-password' });
+  const absent = await api('POST', '/auth/login', { email: 'absent_' + suffix + '@example.test', password });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(bad.data, absent.data);
 });
