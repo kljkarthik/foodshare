@@ -500,8 +500,8 @@ async function handleSignup(e) {
   const phone = document.getElementById('signup-phone').value;
   const password = document.getElementById('signup-password').value;
 
-  if (password.length < 6) {
-    showToast('Password must be at least 6 characters.', 'error');
+  if (password.length < 12 || new TextEncoder().encode(password).length > 72) {
+    showToast('Use at least 12 characters and at most 72 UTF-8 bytes.', 'error');
     return;
   }
 
