@@ -1,6 +1,6 @@
 # Contributing to FoodShare
 
-Thank you for your interest. See [LICENSING.md](LICENSING.md) before submitting code or reusing the repository; licensing is pending maintainer confirmation.
+Thank you for your interest. FoodShare's original source code is licensed under the [ISC License](LICENSE). By submitting a contribution, you confirm that you have the rights to contribute it under that license. See [LICENSING.md](LICENSING.md) for third-party materials and attribution requirements.
 
 ## Workflow
 
