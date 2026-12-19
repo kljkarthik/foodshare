@@ -12,7 +12,7 @@ Provide affected revision, impact, reproduction steps using synthetic local data
 
 - Use separate development and production databases with least-privilege credentials.
 - Keep JWT signing secrets and database credentials outside version control; rotate any exposed credentials.
-- Review account provisioning, access control, demo data handling, privacy and input validation before accepting real user data.
+- Review account provisioning, privacy and input validation before accepting real user data. Public signup cannot grant administrator roles; seed data is development-only and opt-in. Review existing administrators and legacy demo accounts, rotate credentials and require fresh sessions before deploying authentication changes. Add durable login rate limiting at the hosting or gateway layer.
 - Restrict and review database network access, monitor logs without collecting secrets, and review dependency advisories.
 - Use HTTPS and keep Node.js and dependencies supported.
 
