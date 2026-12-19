@@ -27,7 +27,7 @@ This is a developing application. The public demo is not proof of production rea
 
 ## Run locally
 
-Use Node.js 24 LTS, npm and a **disposable development MongoDB database**. Never point a development copy at production data. The application seeds demo accounts and data; do not expose the development server publicly.
+Use Node.js 24 LTS, npm and a **disposable development MongoDB database**. Never point a development copy at production data. Demo seeding is disabled by default. Never expose a development server publicly.
 
 ```sh
 git clone https://github.com/kljkarthik/foodshare.git
@@ -44,13 +44,19 @@ MONGODB_URI=mongodb://127.0.0.1:27017/foodshare_dev
 JWT_SECRET=replace_with_a_random_secret
 ```
 
-Generate a secret with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Never commit it.
+Generate a signing secret of at least 32 bytes with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Never commit it.
 
 ```sh
 npm start --prefix backend --workspaces=false
 ```
 
 Open http://localhost:3000. For hot reload, use `npm run dev --prefix backend --workspaces=false`. For Vercel's static build, use `npm run build` from the root; configure environment variables separately on the hosting platform. Review [security guidance](SECURITY.md) before publishing any deployment.
+
+## Administrator provisioning and upgrading
+
+Public registration supports only donor and receiver roles. Create the first administrator with the explicit maintainer-only CLI documented in [SETUP.md](SETUP.md). The app no longer creates automatic administrator accounts.
+
+**Before deploying this authentication update:** review existing privileged accounts and demo accounts, revoke unauthorized accounts, reset compromised credentials and rotate JWT_SECRET. Existing sessions must sign in again. No production migration is performed automatically.
 
 ## API overview
 
