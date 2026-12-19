@@ -1,13 +1,15 @@
-# License review
+# Licensing
 
-The existing root, backend and frontend package metadata declare ISC, and the previous README identified ISC. At the reviewed revision no standalone LICENSE, LICENSE.md or COPYING file was found.
+FoodShare's original source code is licensed under the [ISC License](LICENSE).
 
-ISC is a permissive license and is an appropriate option if the rights holder intends to allow reuse. MIT is another permissive option, but switching license requires a deliberate maintainer decision. Neither a new copyright holder nor a grant of rights is asserted here.
+Copyright (c) 2026 Karpuram Lakshmi Jithendra Karthik. The rights holder confirmed ownership and authorized the ISC license. The root, backend and frontend package metadata already declare the SPDX identifier `ISC`.
 
-Before adding a license:
-- Confirm ownership or written permission for all original source code and contributions.
-- Review third-party code, fonts, icons, map libraries, images and bundled assets for their respective terms and attribution obligations.
-- Select a license, add its complete text with the correct copyright notice, and align the package metadata.
-- Do not imply that third-party branding, data or assets are relicensed.
+## Scope and third-party materials
 
-Until this review is complete, do not assume that public visibility grants permission to redistribute the complete repository. This note is not a license.
+The license applies to original FoodShare source code and contributions that the appropriate rights holders have authorized for distribution under ISC. Third-party dependencies, fonts, icons, map libraries, images, branding, datasets and other externally sourced materials remain subject to their respective licenses and terms; this repository's license does not relicense those materials.
+
+Before redistributing a build or bundled assets, review applicable third-party licenses and retain required notices and attribution. No comprehensive third-party asset rights audit is asserted by this document. Do not redistribute private user data or credentials.
+
+## Contributions
+
+Only contribute material you have rights to submit under the repository's ISC license. Preserve applicable copyright and attribution notices. See [CONTRIBUTING.md](CONTRIBUTING.md).
